@@ -1,25 +1,60 @@
 import { NextResponse } from "next/server";
+import { AUTH_COOKIE, SESSION_SECONDS, clientKey, createSession, samePassword } from "@/lib/auth";
+import { Db, ensureSchema, sql } from "@/lib/db";
 
-async function sha256(text: string) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+const MAX_FAILURES = 10;
+
+/** Conta as tentativas no banco. Sem ele o login continua, só que sem limite. */
+async function withAttempts<T>(run: (db: Db) => Promise<T>): Promise<T | null> {
+  try {
+    await ensureSchema();
+    return await run(sql());
+  } catch (e) {
+    console.error("Falha ao contar tentativas:", e instanceof Error ? e.message : e);
+    return null;
+  }
 }
 
 export async function POST(req: Request) {
-  const form = await req.formData();
-  const password = String(form.get("password") ?? "");
+  const { origin } = new URL(req.url);
+  const back = (erro: string) => NextResponse.redirect(new URL(`/login?erro=${erro}`, origin), 303);
+
   const expected = process.env.SITE_PASSWORD;
-  const url = new URL(req.url);
-  if (expected && password === expected) {
-    const res = NextResponse.redirect(new URL("/", url.origin), 303);
-    res.cookies.set("cgc_auth", await sha256(expected), {
-      httpOnly: true,
-      secure: true,
-      sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 365,
-      path: "/",
-    });
-    return res;
+  if (!expected) return NextResponse.redirect(new URL("/", origin), 303);
+
+  let given = "";
+  try {
+    given = String((await req.formData()).get("password") ?? "");
+  } catch {
+    return back("1");
   }
-  return NextResponse.redirect(new URL("/login?erro=1", url.origin), 303);
+
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "desconhecido";
+  const client = await clientKey(ip, expected);
+  const failures = await withAttempts(
+    (db) => db`
+      SELECT count(*)::int AS n FROM login_failures
+      WHERE client = ${client} AND failed_at > now() - interval '15 minutes'`
+  );
+  if (failures && failures[0].n >= MAX_FAILURES) return back("limite");
+
+  if (!(await samePassword(given, expected))) {
+    await withAttempts((db) =>
+      db.transaction([
+        db`DELETE FROM login_failures WHERE failed_at < now() - interval '1 day'`,
+        db`INSERT INTO login_failures (client) VALUES (${client})`,
+      ])
+    );
+    return back("1");
+  }
+
+  const res = NextResponse.redirect(new URL("/", origin), 303);
+  res.cookies.set(AUTH_COOKIE, await createSession(expected), {
+    httpOnly: true,
+    secure: true,
+    sameSite: "lax",
+    maxAge: SESSION_SECONDS,
+    path: "/",
+  });
+  return res;
 }

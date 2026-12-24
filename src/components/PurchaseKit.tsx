@@ -2,23 +2,26 @@
 
 import { useState } from "react";
 import { CollectionState, GameConsole } from "@/data/consoles";
-import { boughtSet, fmt, lotsOf, lotsTotal } from "@/lib/collection";
+import { boughtSet, fmt, lotsOf, lotsTotal, parseMoney } from "@/lib/collection";
 
 export default function PurchaseKit({
   c,
   state,
+  ready,
   onAdd,
   onDelete,
 }: {
   c: GameConsole;
   state: CollectionState;
-  onAdd: (items: number[], price: number, note: string) => void;
-  onDelete: (id: number) => void;
+  ready: boolean;
+  onAdd: (items: number[], price: number, note: string) => Promise<boolean>;
+  onDelete: (id: number) => Promise<boolean>;
 }) {
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [price, setPrice] = useState("");
   const [note, setNote] = useState("");
-  const [feedback, setFeedback] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
   const bought = boughtSet(state, c.id);
   const lots = lotsOf(state, c.id);
@@ -28,24 +31,36 @@ export default function PurchaseKit({
     if (next.has(x)) next.delete(x);
     else next.add(x);
     setSel(next);
+    setMessage(null);
   };
 
-  const add = () => {
-    const p = parseFloat(price.replace(",", "."));
+  const add = async () => {
+    const p = parseMoney(price);
     if (!sel.size) {
-      alert("Selecione ao menos 1 item do kit.");
+      setMessage({ text: "Selecione ao menos um item do kit", error: true });
       return;
     }
-    if (!(p > 0)) {
-      alert("Informe o valor pago pelo kit.");
+    if (p === null) {
+      setMessage({
+        text: "Informe o valor pago, como 149,90 (use 0 se foi presente)",
+        error: true,
+      });
       return;
     }
-    onAdd([...sel].sort((a, b) => a - b), p, note.trim());
+    setBusy(true);
+    setMessage(null);
+    const ok = await onAdd(
+      [...sel].sort((a, b) => a - b),
+      p,
+      note.trim()
+    );
+    setBusy(false);
+    // só limpa o formulário quando o servidor confirmou
+    if (!ok) return;
     setSel(new Set());
     setPrice("");
     setNote("");
-    setFeedback(true);
-    setTimeout(() => setFeedback(false), 2200);
+    setMessage({ text: "Compra registrada" });
   };
 
   return (
@@ -54,8 +69,8 @@ export default function PurchaseKit({
         <span className="n">02</span> Registrar compra por kit
       </span>
       <p className="hint">
-        Selecione os itens que vieram na compra — um item ou um kit com vários — informe o valor pago
-        pelo conjunto e adicione. Itens já comprados aparecem com ✓.
+        Selecione os itens que vieram na compra — um item ou um kit com vários — informe o valor
+        pago pelo conjunto e adicione. Foi presente? Use 0. Itens já comprados aparecem com ✓.
       </p>
       <div className="chips">
         {c.acc.map((a, x) => (
@@ -75,8 +90,8 @@ export default function PurchaseKit({
           <label htmlFor="lot-price">Valor pago pelo kit (R$)</label>
           <input
             id="lot-price"
-            type="number"
-            step="0.01"
+            type="text"
+            inputMode="decimal"
             placeholder="0,00"
             value={price}
             onChange={(e) => setPrice(e.target.value)}
@@ -93,15 +108,19 @@ export default function PurchaseKit({
           />
         </div>
       </div>
-      <button className="btn full" onClick={add}>
-        Adicionar compra
+      <button className="btn full" onClick={add} disabled={!ready || busy}>
+        {busy ? "Registrando…" : "Adicionar compra"}
       </button>
-      <span className={`feedback${feedback ? " show" : ""}`}>Compra registrada</span>
+      <p className={`feedback${message?.error ? " err" : ""}`} role="status">
+        {message?.text}
+      </p>
       <ul className="lots">
         {lots.map((l) => (
           <li key={l.id}>
             <div>
-              <span className="lot-items">{l.items.map((x) => c.acc[x]).join(" + ")}</span>
+              <span className="lot-items">
+                {l.items.map((x) => c.acc[x] ?? "Item removido").join(" + ")}
+              </span>
               <span className="lot-meta">
                 {new Date(l.purchased_at).toLocaleDateString("pt-BR")}
                 {l.note ? ` · ${l.note}` : ""}
@@ -112,8 +131,11 @@ export default function PurchaseKit({
               <button
                 className="lot-del"
                 title="Excluir compra"
+                aria-label={`Excluir compra de R$ ${fmt(Number(l.price) || 0)}`}
+                disabled={!ready || l.id < 0}
                 onClick={() => {
-                  if (confirm("Excluir esta compra?")) onDelete(l.id);
+                  if (confirm("Excluir esta compra? Os itens dela também serão desmarcados."))
+                    onDelete(l.id);
                 }}
               >
                 ✕

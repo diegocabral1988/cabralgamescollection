@@ -6,10 +6,12 @@ import { ownedSet } from "@/lib/collection";
 export default function AccessoryChecklist({
   c,
   state,
+  ready,
   onToggle,
 }: {
   c: GameConsole;
   state: CollectionState;
+  ready: boolean;
   onToggle: (index: number, owned: boolean) => void;
 }) {
   const owned = ownedSet(state, c.id);
@@ -37,6 +39,7 @@ export default function AccessoryChecklist({
                 type="checkbox"
                 id={id}
                 checked={chk}
+                disabled={!ready}
                 onChange={(e) => onToggle(x, e.target.checked)}
               />
               <label htmlFor={id}>{a}</label>

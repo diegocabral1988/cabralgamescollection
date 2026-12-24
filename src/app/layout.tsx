@@ -11,6 +11,8 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "CABRAL GAMES COLLECTION — Tracker de Consoles Retrô",
   description: "Acervo retrô · cotação · aquisição · legado. Tracker pessoal de consoles clássicos.",
+  metadataBase: new URL("https://cabralgamescollection.vercel.app"),
+  openGraph: { type: "website", locale: "pt_BR", siteName: "Cabral Games Collection" },
 };
 
 export const viewport: Viewport = {

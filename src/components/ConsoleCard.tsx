@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CollectionState, DB, GameConsole } from "@/data/consoles";
-import { accProgress, fmt, lotsTotal, pad, quoteOf } from "@/lib/collection";
+import { accProgress, fmt, isOwned, lotsTotal, pad, quoteOf } from "@/lib/collection";
 import BrandLogo from "./BrandLogo";
 import DevicePhoto from "./DevicePhoto";
 
@@ -10,11 +10,14 @@ export default function ConsoleCard({
   c,
   index,
   state,
+  ready,
   onOpen,
 }: {
   c: GameConsole;
   index: number;
   state: CollectionState;
+  /** Falso enquanto os dados da coleção não chegaram. */
+  ready: boolean;
   onOpen: (id: string) => void;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
@@ -50,7 +53,7 @@ export default function ConsoleCard({
     <button
       ref={ref}
       className={`card${on ? " on" : ""}`}
-      style={{ transitionDelay: `${Math.min(index, 10) * 40}ms` }}
+      style={{ transitionDelay: `${(index % 24 > 10 ? 10 : index % 24) * 40}ms` }}
       onClick={() => onOpen(c.id)}
     >
       <span className="idx">{pad(index + 1)}</span>
@@ -68,8 +71,8 @@ export default function ConsoleCard({
         {siblings > 1 && <span className="tag fam">{c.family}</span>}
         {c.fav && <span className="tag fav">Favorito</span>}
         {c.wall && <span className="tag panelmark">Parede PS{c.wall > 1 ? c.wall : ""}</span>}
-        {invested > 0 ? (
-          <span className="tag own">Adquirido</span>
+        {isOwned(state, c.id) ? (
+          <span className="tag own">Em casa</span>
         ) : quote > 0 ? (
           <span className="tag quo">Cotado</span>
         ) : null}
@@ -98,10 +101,12 @@ export default function ConsoleCard({
             <span className="v">{c.units}</span>
           </div>
         )}
-        <div className="info-row">
-          <span className="k">Acessórios</span>
-          <span className="v">{progress}%</span>
-        </div>
+        {ready && (
+          <div className="info-row">
+            <span className="k">Acessórios</span>
+            <span className="v">{progress}%</span>
+          </div>
+        )}
       </div>
       <div className="pline">
         <i style={{ width: `${progress}%` }} />

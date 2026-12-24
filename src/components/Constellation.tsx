@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { CollectionState, DB } from "@/data/consoles";
-import { lotsTotal, quoteOf } from "@/lib/collection";
+import { isOwned, quoteOf } from "@/lib/collection";
 
 /**
  * A constelação do acervo: cada console do catálogo é um ponto posicionado pelo
@@ -35,7 +35,7 @@ export default function Constellation({ state }: { state: CollectionState }) {
       family: c.family ?? c.id,
       tx: (c.year - minYear) / (maxYear - minYear),
       ty: hash(c.id),
-      owned: lotsTotal(state, c.id) > 0,
+      owned: isOwned(state, c.id),
       quoted: Number(quoteOf(state, c.id)?.quote) > 0,
       phase: (i % 12) * 0.52,
     }));

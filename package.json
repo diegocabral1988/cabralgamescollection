@@ -6,8 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "photos": "node --experimental-strip-types scripts/update-photos.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.2.5",
@@ -20,11 +22,21 @@
     "swr": "^2.3.3"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@eslint/eslintrc": "^3.3.7",
     "@tailwindcss/postcss": "^4.1.11",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^15.5.31",
     "tailwindcss": "^4.1.11",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "^8.5.23"
+    }
   }
 }

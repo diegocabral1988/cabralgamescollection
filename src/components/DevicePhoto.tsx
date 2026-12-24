@@ -1,29 +1,53 @@
 "use client";
 
+import { useCallback, useState } from "react";
 import { GameConsole } from "@/data/consoles";
 import { deviceForm } from "@/lib/deviceForm";
 import { brandStyle } from "./BrandLogo";
 
 /**
- * Imagem do aparelho no catálogo. Quando existe uma foto em
- * `public/consoles/<id>.jpg` (baixada pelo script scripts/fetch-photos.ts),
- * ela é usada; enquanto não existe, o console aparece como um desenho do seu
- * formato físico, na cor do fabricante — o suficiente para bater o olho e
- * reconhecer se é de mesa, portátil, de concha ou add-on.
+ * Imagem do aparelho: a foto do Wikimedia Commons ou, quando não há foto ou ela
+ * não carrega, um desenho do formato físico na cor do fabricante.
  */
 export default function DevicePhoto({ c, size = "card" }: { c: GameConsole; size?: "card" | "modal" }) {
-  if (c.photo) {
+  const [failed, setFailed] = useState(false);
+  // A imagem pode falhar antes de o React assumir a página; nesse caso o
+  // onError não dispara e só o estado do elemento conta a história.
+  const check = useCallback((img: HTMLImageElement | null) => {
+    if (img?.complete && img.naturalWidth === 0) setFailed(true);
+  }, []);
+  const p = c.photo;
+
+  if (!p || failed) {
     return (
-      <figure className={`shot shot-${size} shot-photo`}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={c.photo} alt={c.name} loading="lazy" />
-        {c.photoCredit && size === "modal" && <figcaption className="mono">{c.photoCredit}</figcaption>}
+      <figure className={`shot shot-${size}`}>
+        <DeviceDrawing c={c} />
       </figure>
     );
   }
   return (
-    <figure className={`shot shot-${size}`}>
-      <DeviceDrawing c={c} />
+    <figure className={`shot shot-${size} shot-photo`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        ref={check}
+        src={size === "modal" ? p.photoLarge : p.photo}
+        alt={`Foto do ${c.name}`}
+        loading={size === "modal" ? "eager" : "lazy"}
+        decoding="async"
+        onError={() => setFailed(true)}
+      />
+      {size === "modal" && (
+        <figcaption>
+          Foto: {p.author} · {p.license} ·{" "}
+          <a
+            href={`https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.file.replace(/ /g, "_"))}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Wikimedia Commons
+          </a>
+        </figcaption>
+      )}
     </figure>
   );
 }

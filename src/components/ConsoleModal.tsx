@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CollectionState, GameConsole } from "@/data/consoles";
-import { quoteOf } from "@/lib/collection";
+import { parseMoney, quoteOf } from "@/lib/collection";
 import DevicePhoto from "./DevicePhoto";
 import PurchaseKit from "./PurchaseKit";
 import AccessoryChecklist from "./AccessoryChecklist";
@@ -10,6 +10,7 @@ import AccessoryChecklist from "./AccessoryChecklist";
 export default function ConsoleModal({
   c,
   state,
+  ready,
   onClose,
   onSaveQuote,
   onAddPurchase,
@@ -18,29 +19,66 @@ export default function ConsoleModal({
 }: {
   c: GameConsole;
   state: CollectionState;
+  /** Falso enquanto os dados da coleção não chegaram: sem eles não se grava. */
+  ready: boolean;
   onClose: () => void;
-  onSaveQuote: (quote: number, notes: string) => void;
-  onAddPurchase: (items: number[], price: number, note: string) => void;
-  onDeletePurchase: (id: number) => void;
+  onSaveQuote: (quote: number, notes: string) => Promise<boolean>;
+  onAddPurchase: (items: number[], price: number, note: string) => Promise<boolean>;
+  onDeletePurchase: (id: number) => Promise<boolean>;
   onToggleAccessory: (index: number, owned: boolean) => void;
 }) {
   const saved = quoteOf(state, c.id);
-  const [quote, setQuote] = useState(saved && Number(saved.quote) > 0 ? String(saved.quote) : "");
+  const [quote, setQuote] = useState(
+    saved && Number(saved.quote) > 0 ? String(saved.quote).replace(".", ",") : ""
+  );
   const [notes, setNotes] = useState(saved?.notes ?? "");
-  const [feedback, setFeedback] = useState(false);
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "invalid">("idle");
+  const dialog = useRef<HTMLDivElement>(null);
+
+  // Ao abrir: foco dentro da ficha e página de trás parada. Ao fechar: devolve
+  // o foco para o card de onde a pessoa veio.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    dialog.current?.focus();
+    return () => {
+      document.body.style.overflow = overflow;
+      before?.focus();
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      if (e.key !== "Tab" || !dialog.current) return;
+      // o Tab circula só dentro da ficha
+      const items = dialog.current.querySelectorAll<HTMLElement>(
+        "button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href]"
+      );
+      const first = items[0];
+      const last = items[items.length - 1];
+      const at = document.activeElement;
+      if (e.shiftKey && (at === first || at === dialog.current)) {
+        e.preventDefault();
+        last?.focus();
+      } else if (!e.shiftKey && at === last) {
+        e.preventDefault();
+        first?.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const save = () => {
-    onSaveQuote(parseFloat(quote.replace(",", ".")) || 0, notes);
-    setFeedback(true);
-    setTimeout(() => setFeedback(false), 2200);
+  const save = async () => {
+    const value = quote.trim() ? parseMoney(quote) : 0;
+    if (value === null) {
+      setStatus("invalid");
+      return;
+    }
+    setStatus("saving");
+    setStatus((await onSaveQuote(value, notes)) ? "saved" : "idle");
   };
 
   return (
@@ -53,7 +91,7 @@ export default function ConsoleModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal">
+      <div className="modal" ref={dialog} tabIndex={-1}>
         <button className="close" onClick={onClose} aria-label="Fechar">
           ×
         </button>
@@ -109,6 +147,12 @@ export default function ConsoleModal({
           </div>
         )}
 
+        {!ready && (
+          <p className="data-wait">
+            A sua coleção não está carregada, então não dá para gravar agora.
+          </p>
+        )}
+
         <div className="msec">
           <span className="ml">
             <span className="n">01</span> Cotação de referência
@@ -118,26 +162,50 @@ export default function ConsoleModal({
               <label htmlFor="in-quote">Melhor cotação do conjunto (R$)</label>
               <input
                 id="in-quote"
-                type="number"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
                 placeholder="0,00"
                 value={quote}
-                onChange={(e) => setQuote(e.target.value)}
+                aria-invalid={status === "invalid"}
+                onChange={(e) => {
+                  setQuote(e.target.value);
+                  setStatus("idle");
+                }}
               />
             </div>
             <div className="inbox wide">
               <label htmlFor="in-notes">Notas — vendedor, estado, links</label>
-              <textarea id="in-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+              <textarea
+                id="in-notes"
+                value={notes}
+                onChange={(e) => {
+                  setNotes(e.target.value);
+                  setStatus("idle");
+                }}
+              />
             </div>
           </div>
-          <button className="btn ghost full" onClick={save}>
-            Salvar cotação e notas
+          <button
+            className="btn ghost full"
+            onClick={save}
+            disabled={!ready || status === "saving"}
+          >
+            {status === "saving" ? "Salvando…" : "Salvar cotação e notas"}
           </button>
-          <span className={`feedback${feedback ? " show" : ""}`}>Salvo</span>
+          <p className={`feedback${status === "invalid" ? " err" : ""}`} role="status">
+            {status === "saved" && "Salvo"}
+            {status === "invalid" && "Digite um valor como 150 ou 149,90"}
+          </p>
         </div>
 
-        <PurchaseKit c={c} state={state} onAdd={onAddPurchase} onDelete={onDeletePurchase} />
-        <AccessoryChecklist c={c} state={state} onToggle={onToggleAccessory} />
+        <PurchaseKit
+          c={c}
+          state={state}
+          ready={ready}
+          onAdd={onAddPurchase}
+          onDelete={onDeletePurchase}
+        />
+        <AccessoryChecklist c={c} state={state} ready={ready} onToggle={onToggleAccessory} />
       </div>
     </div>
   );
