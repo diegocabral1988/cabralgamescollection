@@ -33,13 +33,16 @@ modelo ficam as compras antigas.
 
 ## Fotos dos consoles
 
-O catálogo aceita uma foto por console em `public/consoles/<id>.jpg`, registrada
-em `src/data/photos.json` com autor e licença. Para baixá-las do Wikimedia
-Commons:
+As fotos vêm direto do Wikimedia Commons. `src/data/photos.json` guarda endereço,
+autor e licença de cada uma, e a ficha do console mostra o crédito com link para
+a página do arquivo. CC BY e CC BY-SA exigem esse crédito: não o remova.
+
+Para trocar uma foto, mude o nome do arquivo em `scripts/update-photos.ts` e rode:
 
 ```
-node --experimental-strip-types scripts/fetch-photos.ts
+npm run photos
 ```
 
-Enquanto uma foto não existe, o card desenha o formato físico do aparelho na cor
-do fabricante. Veja `public/consoles/README.md` para detalhes de licença.
+O script só aceita domínio público, CC0, CC BY e CC BY-SA. Console sem foto, ou
+com foto que não carregou, aparece como desenho do formato físico. Hoje só o
+Master System Evolution e o Mega Drive 3 estão sem foto.

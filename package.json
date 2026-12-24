@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "photos": "node --experimental-strip-types scripts/update-photos.ts",
     "test": "vitest run"
   },
   "dependencies": {

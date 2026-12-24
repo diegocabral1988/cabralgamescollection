@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CollectionState, DB } from "@/data/consoles";
+import photos from "@/data/photos.json";
 import { FRAMES, WALL } from "@/data/projects";
 import { createSession, validSession } from "@/lib/auth";
 import { backupSize, readLocalBackup } from "@/lib/backup";
@@ -21,6 +22,19 @@ describe("catálogo", () => {
   it("tem ids únicos e o próprio aparelho como primeiro item", () => {
     expect(new Set(DB.map((c) => c.id)).size).toBe(DB.length);
     for (const c of DB) expect(c.acc[0], c.id).toMatch(/^(Console|Unidade)/);
+  });
+  it("toda foto tem console, autor, licença livre e endereço do Wikimedia", () => {
+    const ids = new Set(DB.map((c) => c.id));
+    for (const id of Object.keys(photos)) expect(ids.has(id), id).toBe(true);
+    for (const { id, photo } of DB) {
+      if (!photo) continue;
+      expect(photo.author, id).toBeTruthy();
+      expect(photo.license, id).toMatch(/^(domínio público|CC0|CC BY(-SA)? \d\.\d)$/);
+      for (const url of [photo.photo, photo.photoLarge]) {
+        expect(url, id).toMatch(/^https:\/\/(thumb|upload)\.wikimedia\.org\/wikipedia\/commons\//);
+      }
+    }
+    expect(DB.filter((c) => !c.photo).map((c) => c.id).sort()).toEqual(["md3", "msevolution"]);
   });
   it("está em ordem de lançamento", () => {
     const years = DB.map((c) => c.year);

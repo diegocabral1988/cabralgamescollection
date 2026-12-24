@@ -2,6 +2,15 @@ import photos from "./photos.json";
 
 export type ConsoleType = "Mesa" | "Portátil" | "Add-on" | "Híbrido";
 
+export interface ConsolePhoto {
+  /** Nome do arquivo no Commons; a página dele traz a licença completa. */
+  file: string;
+  photo: string;
+  photoLarge: string;
+  author: string;
+  license: string;
+}
+
 export interface GameConsole {
   id: string;
   name: string;
@@ -23,10 +32,8 @@ export interface GameConsole {
   wall?: number;
   /** Família/linhagem à qual o modelo pertence (agrupa as variantes). */
   family?: string;
-  /** Caminho da foto do aparelho, em /consoles. Sem foto, o card desenha o formato. */
-  photo?: string;
-  /** Crédito e licença da foto — obrigatório para as imagens do Wikimedia Commons. */
-  photoCredit?: string;
+  /** Foto do aparelho no Wikimedia Commons. Sem foto, o card desenha o formato. */
+  photo?: ConsolePhoto;
   /**
    * Itens do conjunto; o primeiro é sempre o próprio aparelho. Compras e marcas
    * guardam a POSIÇÃO do item: só acrescente no fim, nunca remova nem reordene.
@@ -156,15 +163,10 @@ export const DB: GameConsole[] = [
   { id: "switch2", name: "Nintendo Switch 2", brand: "Nintendo", year: 2025, type: "Híbrido", rarity: "Atual", desc: "Sucessor direto, com tela maior, Joy-Con magnéticos e compatibilidade com o acervo Switch.", family: "Nintendo Switch", gen: 9, units: "26,35 milhões (set/2026)", games: ["Mario Kart World", "Donkey Kong Bananza"], tip: "Roda a maior parte da biblioteca do Switch — o acervo antigo não vira peça morta.", acc: ["Console", "Dock original", "Joy-Con 2 (par)", "Pro Controller", "Fonte USB-C", "Cartão microSD Express", "Caixa e manual"] },
 ];
 
-// Fotos baixadas por scripts/fetch-photos.ts entram aqui automaticamente:
-// cada entrada de photos.json preenche `photo` e `photoCredit` do console.
-const PHOTOS = photos as Record<string, { photo: string; photoCredit: string }>;
+// photos.json é gerado por scripts/update-photos.ts, com uma entrada por id.
+const PHOTOS = photos as Record<string, ConsolePhoto | undefined>;
 DB.forEach((c) => {
-  const p = PHOTOS[c.id];
-  if (p) {
-    c.photo = p.photo;
-    c.photoCredit = p.photoCredit;
-  }
+  c.photo = PHOTOS[c.id];
 });
 
 export const totalAccessories = DB.reduce((s, c) => s + c.acc.length, 0);
