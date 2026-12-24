@@ -16,9 +16,9 @@ export default function Overview({ state }: { state: CollectionState }) {
   const s = p.stats;
 
   const brands = useMemo(() => {
-    const map = new Map<string, { total: number; owned: number }>();
+    const map = new Map<string, { total: number }>();
     DB.forEach((c) => {
-      const b = map.get(c.brand) ?? { total: 0, owned: 0 };
+      const b = map.get(c.brand) ?? { total: 0 };
       b.total += 1;
       map.set(c.brand, b);
     });
@@ -35,7 +35,7 @@ export default function Overview({ state }: { state: CollectionState }) {
   const levelPct = Math.round((p.intoLevel / p.levelSpan) * 100);
 
   return (
-    <section className="overview" aria-label="Visão geral do acervo">
+    <section className="overview" id="acervo" aria-label="Visão geral do acervo">
       <div className="ov-top">
         <div className="ov-rank">
           <span className="ml">Patente atual</span>
@@ -88,7 +88,7 @@ export default function Overview({ state }: { state: CollectionState }) {
           </div>
           <div>
             <dt>Conquistas</dt>
-            <dd>{s.brands > 0 || p.unlocked > 0 ? p.unlocked : 0}<small>de {p.achievements.length}</small></dd>
+            <dd>{p.unlocked}<small>de {p.achievements.length}</small></dd>
           </div>
         </dl>
       </div>

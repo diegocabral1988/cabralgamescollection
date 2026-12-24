@@ -1,58 +1,41 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { CollectionState, DB } from "@/data/consoles";
 import { FRAMES, WALL, WALL_MATERIALS, framesBudgetLabel } from "@/data/projects";
-import { lotsTotal, pad } from "@/lib/collection";
+import { isOwned, pad } from "@/lib/collection";
 import { ConsoleArt, PadArt, PsMonogram, PsWordmark } from "./PsPanelArt";
 import ShadowBoxArt from "./ShadowBoxArt";
-
-const FRAME_KEY = "cgc_frame_";
 
 /**
  * Sala de exposição: a parede de painéis dos PlayStation e os quadros shadow box.
  * Os painéis puxam o status real do catálogo (console já adquirido ou não);
- * os quadros são tarefas de compra de peças quebradas, marcadas localmente.
+ * os quadros são tarefas de compra de peças quebradas.
  */
 export default function ProjectBoard({
   state,
+  ready,
   onOpen,
+  onToggleFrame,
 }: {
   state: CollectionState;
+  /** Falso enquanto os dados da coleção não chegaram. */
+  ready: boolean;
   onOpen: (id: string) => void;
+  onToggleFrame: (id: string, owned: boolean) => void;
 }) {
-  const [done, setDone] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    const next: Record<string, boolean> = {};
-    try {
-      FRAMES.forEach((f) => {
-        next[f.id] = localStorage.getItem(FRAME_KEY + f.id) === "true";
-      });
-    } catch {}
-    setDone(next);
-  }, []);
-
-  const toggle = (id: string) => {
-    const next = !done[id];
-    setDone((d) => ({ ...d, [id]: next }));
-    try {
-      localStorage.setItem(FRAME_KEY + id, String(next));
-    } catch {}
-  };
-
   const panels = [...WALL].sort((a, b) => a.order - b.order);
-  const ready = panels.filter((p) => lotsTotal(state, p.consoleId) > 0).length;
-  const framesDone = FRAMES.filter((f) => done[f.id]).length;
+  const home = panels.filter((p) => isOwned(state, p.consoleId)).length;
+  const framesDone = FRAMES.filter((f) => state.frames.includes(f.id)).length;
 
   return (
-    <section className="project" aria-label="Projetos de exposição">
+    <section className="project" id="parede" aria-label="Projetos de exposição">
       <div className="sec-head">
         <h2>
-          Projeto de parede — PlayStation<span className="underbar" />
+          Projeto de parede — PlayStation
+          <span className="underbar" />
         </h2>
         <span className="ml mono">
-          {pad(ready)} / {pad(panels.length)} painéis com console em casa
+          {ready ? pad(home) : "—"} / {pad(panels.length)} painéis com console em casa
         </span>
       </div>
 
@@ -65,7 +48,7 @@ export default function ProjectBoard({
       <div className="wall">
         {panels.map((p) => {
           const c = DB.find((x) => x.id === p.consoleId);
-          const owned = lotsTotal(state, p.consoleId) > 0;
+          const owned = isOwned(state, p.consoleId);
           return (
             <button
               key={p.consoleId}
@@ -91,7 +74,8 @@ export default function ProjectBoard({
                 <span className="p-name">{c?.name ?? p.consoleId}</span>
                 <span className="p-note">{p.note}</span>
                 <span className="p-foot mono">
-                  {p.size} · {c?.year ?? "—"} · {owned ? "CONSOLE EM CASA" : "A ADQUIRIR"}
+                  {p.size} · {c?.year ?? "—"}
+                  {ready && ` · ${owned ? "CONSOLE EM CASA" : "A ADQUIRIR"}`}
                 </span>
               </span>
             </button>
@@ -108,12 +92,13 @@ export default function ProjectBoard({
         </ul>
       </div>
 
-      <div className="sec-head frames-head">
+      <div className="sec-head frames-head" id="quadros">
         <h2>
-          Quadros shadow box — peças desmontadas<span className="underbar" />
+          Quadros shadow box — peças desmontadas
+          <span className="underbar" />
         </h2>
         <span className="ml mono">
-          {pad(framesDone)} / {pad(FRAMES.length)} peças doadoras compradas
+          {ready ? pad(framesDone) : "—"} / {pad(FRAMES.length)} peças doadoras compradas
         </span>
       </div>
 
@@ -124,45 +109,53 @@ export default function ProjectBoard({
       </p>
 
       <div className="frames">
-        {FRAMES.map((f) => (
-          <article key={f.id} className={`frame${done[f.id] ? " done" : ""}`}>
-            <div className="f-top">
-              <h3>{f.title}</h3>
-              <label className="f-check">
-                <input type="checkbox" checked={!!done[f.id]} onChange={() => toggle(f.id)} />
-                <span>Peça comprada</span>
-              </label>
-            </div>
-            <div className="f-art">
-              <ShadowBoxArt id={f.id} />
-            </div>
-            <p className="f-sub">{f.subtitle}</p>
-            <div className="rows">
-              <div className="info-row">
-                <span className="k">Comprar</span>
-                <span className="v">{f.donor}</span>
+        {FRAMES.map((f) => {
+          const bought = state.frames.includes(f.id);
+          return (
+            <article key={f.id} className={`frame${bought ? " done" : ""}`}>
+              <div className="f-top">
+                <h3>{f.title}</h3>
+                <label className="f-check">
+                  <input
+                    type="checkbox"
+                    checked={bought}
+                    disabled={!ready}
+                    onChange={() => onToggleFrame(f.id, !bought)}
+                  />
+                  <span>Peça comprada</span>
+                </label>
               </div>
-              <div className="info-row">
-                <span className="k">Faixa de preço</span>
-                <span className="v acc">{f.budget}</span>
+              <div className="f-art">
+                <ShadowBoxArt id={f.id} />
               </div>
-              <div className="info-row">
-                <span className="k">Moldura</span>
-                <span className="v">{f.frame}</span>
+              <p className="f-sub">{f.subtitle}</p>
+              <div className="rows">
+                <div className="info-row">
+                  <span className="k">Comprar</span>
+                  <span className="v">{f.donor}</span>
+                </div>
+                <div className="info-row">
+                  <span className="k">Faixa de preço</span>
+                  <span className="v acc">{f.budget}</span>
+                </div>
+                <div className="info-row">
+                  <span className="k">Moldura</span>
+                  <span className="v">{f.frame}</span>
+                </div>
               </div>
-            </div>
-            <ol className="f-steps">
-              {f.steps.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ol>
-            {f.consoleId && (
-              <button className="btn ghost full" onClick={() => onOpen(f.consoleId!)}>
-                Abrir ficha do console
-              </button>
-            )}
-          </article>
-        ))}
+              <ol className="f-steps">
+                {f.steps.map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ol>
+              {f.consoleId && (
+                <button className="btn ghost full" onClick={() => onOpen(f.consoleId!)}>
+                  Abrir ficha do console
+                </button>
+              )}
+            </article>
+          );
+        })}
       </div>
     </section>
   );

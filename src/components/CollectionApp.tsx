@@ -1,222 +1,67 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import useSWR from "swr";
-import { CollectionState, DB } from "@/data/consoles";
-import { emptyState, lotsTotal, pad, quoteOf } from "@/lib/collection";
+import { DB } from "@/data/consoles";
+import { markBackupSent, pendingBackup } from "@/lib/backup";
+import { emptyState, isOwned, pad, quoteOf } from "@/lib/collection";
+import { useCollection } from "@/lib/useCollection";
+import type { BackupInput } from "@/lib/validate";
 import Header from "./Header";
 import Overview from "./Overview";
 import Filters, { FilterState, initialFilters } from "./Filters";
 import ConsoleCard from "./ConsoleCard";
 import ConsoleModal from "./ConsoleModal";
+import LegacyBanner from "./LegacyBanner";
 import ProjectBoard from "./ProjectBoard";
-
-// Toda gravação passa por aqui: se o servidor falhar, mostra o motivo que ele
-// enviou e desfaz o optimistic update.
-async function send(url: string, init: RequestInit) {
-  let res: Response;
-  try {
-    res = await fetch(url, init);
-  } catch {
-    alert("Sem conexão com o servidor — a alteração NÃO foi salva.");
-    throw new Error("network error");
-  }
-  if (!res.ok) {
-    let motivo = `HTTP ${res.status}`;
-    try {
-      const body = await res.json();
-      if (body?.error) motivo = String(body.error);
-    } catch {}
-    alert(`A alteração NÃO foi salva.\n\n${motivo}`);
-    throw new Error(`save failed: ${res.status}`);
-  }
-}
 
 // Carimbo do build: mostra no rodapé qual versão está no ar. Na Vercel vem o
 // commit publicado; em desenvolvimento, "local".
 const BUILD_ID = (process.env.NEXT_PUBLIC_BUILD_ID || "local").slice(0, 7);
 
-const fetcher = (url: string) =>
-  fetch(url).then((r) => {
-    if (!r.ok) throw new Error("Falha ao carregar dados");
-    return r.json();
-  });
-
-function readLocalBackup() {
-  const quotes: { console_id: string; quote: number; notes: string }[] = [];
-  const purchases: { console_id: string; items: number[]; price: number; note: string }[] = [];
-  const accessories: { console_id: string; accessory_index: number; owned: boolean }[] = [];
-  try {
-    DB.forEach((c) => {
-      const q = parseFloat(localStorage.getItem(`cgc_quote_${c.id}`) || "");
-      const n = localStorage.getItem(`cgc_notes_${c.id}`) || "";
-      if (q > 0 || n) quotes.push({ console_id: c.id, quote: q > 0 ? q : 0, notes: n });
-      const lots = JSON.parse(localStorage.getItem(`cgc_lots_${c.id}`) || "[]");
-      if (Array.isArray(lots)) {
-        lots.forEach((l) =>
-          purchases.push({
-            console_id: c.id,
-            items: (l.items || []).map(Number),
-            price: Number(l.price) || 0,
-            note: String(l.note || ""),
-          })
-        );
-      }
-      c.acc.forEach((_, x) => {
-        if (localStorage.getItem(`cgc_acc_${c.id}_${x}`) === "true") {
-          accessories.push({ console_id: c.id, accessory_index: x, owned: true });
-        }
-      });
-    });
-  } catch {}
-  return { quotes, purchases, accessories };
-}
+/** Quantos cards entram por vez, para a página não virar uma rolagem sem fim. */
+const PAGE = 24;
 
 export default function CollectionApp() {
-  const { data, error, mutate } = useSWR<CollectionState>("/api/state", fetcher, {
-    fallbackData: emptyState,
-  });
-  const state = data ?? emptyState;
+  const col = useCollection();
+  const ready = !!col.state;
+  const state = col.state ?? emptyState;
   const [filters, setFilters] = useState<FilterState>(initialFilters);
+  const [visible, setVisible] = useState(PAGE);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [hasBackup, setHasBackup] = useState(false);
+  const [backup, setBackup] = useState<BackupInput | null>(null);
   const [importing, setImporting] = useState(false);
 
-  useEffect(() => {
-    try {
-      if (localStorage.getItem("cgc_imported") === "done") return;
-      const has = Object.keys(localStorage).some((k) => k.startsWith("cgc_") && k !== "cgc_theme");
-      setHasBackup(has);
-    } catch {}
-  }, []);
+  useEffect(() => setBackup(pendingBackup()), []);
 
   const doImport = async () => {
+    if (!backup) return;
     setImporting(true);
-    const payload = readLocalBackup();
-    await fetch("/api/import", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    try {
-      localStorage.setItem("cgc_imported", "done");
-    } catch {}
-    setHasBackup(false);
+    if (await col.importBackup(backup)) {
+      markBackupSent();
+      setBackup(null);
+    }
     setImporting(false);
-    mutate();
   };
 
-  // ===== mutações com optimistic update =====
-  const saveQuote = useCallback(
-    (console_id: string, quote: number, notes: string) => {
-      const optimistic: CollectionState = {
-        ...state,
-        quotes: [
-          ...state.quotes.filter((q) => q.console_id !== console_id),
-          { console_id, quote, notes },
-        ],
-      };
-      mutate(
-        async () => {
-          await send("/api/quotes", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ console_id, quote, notes }),
-          });
-          return undefined;
-        },
-        { optimisticData: optimistic, populateCache: false, revalidate: true, rollbackOnError: true }
-      );
-    },
-    [state, mutate]
-  );
-
-  const addPurchase = useCallback(
-    (console_id: string, items: number[], price: number, note: string) => {
-      const optimistic: CollectionState = {
-        ...state,
-        purchases: [
-          ...state.purchases,
-          { id: -Date.now(), console_id, items, price, note, purchased_at: new Date().toISOString() },
-        ],
-        accessories: [
-          ...state.accessories.filter(
-            (a) => !(a.console_id === console_id && items.includes(a.accessory_index))
-          ),
-          ...items.map((i) => ({ console_id, accessory_index: i, owned: true })),
-        ],
-      };
-      mutate(
-        async () => {
-          await send("/api/purchases", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ console_id, items, price, note }),
-          });
-          return undefined;
-        },
-        { optimisticData: optimistic, populateCache: false, revalidate: true, rollbackOnError: true }
-      );
-    },
-    [state, mutate]
-  );
-
-  const deletePurchase = useCallback(
-    (id: number) => {
-      const optimistic: CollectionState = {
-        ...state,
-        purchases: state.purchases.filter((p) => p.id !== id),
-      };
-      mutate(
-        async () => {
-          await send(`/api/purchases?id=${id}`, { method: "DELETE" });
-          return undefined;
-        },
-        { optimisticData: optimistic, populateCache: false, revalidate: true, rollbackOnError: true }
-      );
-    },
-    [state, mutate]
-  );
-
-  const toggleAccessory = useCallback(
-    (console_id: string, accessory_index: number, owned: boolean) => {
-      const optimistic: CollectionState = {
-        ...state,
-        accessories: [
-          ...state.accessories.filter(
-            (a) => !(a.console_id === console_id && a.accessory_index === accessory_index)
-          ),
-          ...(owned ? [{ console_id, accessory_index, owned: true }] : []),
-        ],
-      };
-      mutate(
-        async () => {
-          await send("/api/accessories", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ console_id, accessory_index, owned }),
-          });
-          return undefined;
-        },
-        { optimisticData: optimistic, populateCache: false, revalidate: true, rollbackOnError: true }
-      );
-    },
-    [state, mutate]
-  );
+  const changeFilters = (f: FilterState) => {
+    setFilters(f);
+    setVisible(PAGE);
+  };
 
   const filtered = useMemo(() => {
-    const txt = filters.search.toLowerCase();
+    const txt = filters.search.trim().toLowerCase();
     return DB.filter((c) => {
       if (filters.brand !== "all" && c.brand !== filters.brand) return false;
       if (filters.family !== "all" && c.family !== filters.family) return false;
-      if (filters.decade !== "all" && Math.floor(c.year / 10) * 10 !== +filters.decade) return false;
+      if (filters.decade !== "all" && Math.floor(c.year / 10) * 10 !== +filters.decade)
+        return false;
       if (filters.type !== "all" && c.type !== filters.type) return false;
-      if (txt && !(c.name + c.brand + c.desc).toLowerCase().includes(txt)) return false;
-      const invested = lotsTotal(state, c.id);
-      const quote = Number(quoteOf(state, c.id)?.quote) || 0;
-      if (filters.status === "owned" && invested <= 0) return false;
-      if (filters.status === "quoted" && !(quote > 0 && invested <= 0)) return false;
-      if (filters.status === "none" && (quote > 0 || invested > 0)) return false;
+      if (txt && !`${c.name} ${c.brand} ${c.desc}`.toLowerCase().includes(txt)) return false;
+      const owned = isOwned(state, c.id);
+      const quoted = Number(quoteOf(state, c.id)?.quote) > 0;
+      if (filters.status === "owned" && !owned) return false;
+      if (filters.status === "quoted" && !(quoted && !owned)) return false;
+      if (filters.status === "none" && (quoted || owned)) return false;
       if (filters.status === "fav" && !c.fav) return false;
       if (filters.status === "wall" && !c.wall) return false;
       return true;
@@ -224,54 +69,123 @@ export default function CollectionApp() {
   }, [filters, state]);
 
   const openConsole = openId ? DB.find((c) => c.id === openId) : null;
+  const close = useCallback(() => setOpenId(null), []);
 
   return (
     <main className="shell">
-      <Header />
-      <Overview state={state} />
+      <Header status={col.loadError ? "offline" : ready ? "online" : "loading"} />
 
-      {hasBackup && (
-        <div className="import-banner">
+      <nav className="jump" aria-label="Seções">
+        <a href="#acervo">Acervo</a>
+        <a href="#catalogo">Catálogo</a>
+        <a href="#parede">Parede</a>
+        <a href="#quadros">Quadros</a>
+      </nav>
+
+      {col.loadError && (
+        <div className="data-alert" role="alert" id={ready ? undefined : "acervo"}>
           <p>
-            Encontramos dados salvos localmente do tracker antigo (chaves <span className="mono">cgc_*</span>).
-            Quer enviá-los para o banco online?
+            <b>
+              {ready
+                ? "Os dados podem estar desatualizados."
+                : "Não consegui carregar a sua coleção."}
+            </b>{" "}
+            {col.loadError}
+            {!ready && " O catálogo abaixo funciona, mas os seus números e compras não aparecem."}
           </p>
-          <button className="btn ghost" onClick={doImport} disabled={importing}>
-            {importing ? "Importando..." : "Importar meus dados locais"}
+          <button className="btn ghost" onClick={() => col.reload()}>
+            Tentar de novo
           </button>
         </div>
       )}
 
-      <ProjectBoard state={state} onOpen={setOpenId} />
+      {ready && <Overview state={state} />}
+      {!ready && !col.loadError && (
+        <p className="data-wait" id="acervo">
+          Carregando o seu acervo…
+        </p>
+      )}
 
-      <Filters filters={filters} onChange={setFilters} />
+      {ready && backup && (
+        <div className="import-banner">
+          <p>
+            Encontramos dados do tracker antigo neste navegador: {backup.purchases.length} compras,{" "}
+            {backup.quotes.length} cotações e {backup.accessories.length + backup.frames.length}{" "}
+            itens marcados. Quer enviá-los para o banco online? O que já está no banco não muda.
+          </p>
+          <button className="btn ghost" onClick={doImport} disabled={importing}>
+            {importing ? "Importando…" : "Importar meus dados locais"}
+          </button>
+        </div>
+      )}
 
-      <div className="sec-head">
-        <h2>
-          Catálogo<span className="underbar" />
-        </h2>
-        <span className="ml mono">
-          {pad(filtered.length)} / {pad(DB.length)}
-          {error && <span className="sync-pill err"> · OFFLINE</span>}
-        </span>
-      </div>
+      {ready && <LegacyBanner state={state} onRemap={col.remap} />}
 
-      <div className="grid">
-        {filtered.map((c, i) => (
-          <ConsoleCard key={c.id} c={c} index={i} state={state} onOpen={setOpenId} />
-        ))}
-      </div>
+      <section id="catalogo" aria-label="Catálogo de consoles">
+        <div className="sec-head">
+          <h2>
+            Catálogo
+            <span className="underbar" />
+          </h2>
+          <span className="ml mono" role="status">
+            {pad(filtered.length)} / {pad(DB.length)}
+          </span>
+        </div>
+
+        <Filters filters={filters} onChange={changeFilters} />
+
+        <div className="grid">
+          {filtered.slice(0, visible).map((c, i) => (
+            <ConsoleCard
+              key={c.id}
+              c={c}
+              index={i}
+              state={state}
+              ready={ready}
+              onOpen={setOpenId}
+            />
+          ))}
+        </div>
+        {filtered.length === 0 && <p className="data-wait">Nenhum console com esses filtros.</p>}
+        {filtered.length > visible && (
+          <button className="btn ghost full" onClick={() => setVisible((n) => n + PAGE)}>
+            Mostrar mais {Math.min(PAGE, filtered.length - visible)} de {filtered.length - visible}
+          </button>
+        )}
+      </section>
+
+      <ProjectBoard
+        state={state}
+        ready={ready}
+        onOpen={setOpenId}
+        onToggleFrame={col.toggleFrame}
+      />
 
       {openConsole && (
         <ConsoleModal
+          key={openConsole.id}
           c={openConsole}
           state={state}
-          onClose={() => setOpenId(null)}
-          onSaveQuote={(q, n) => saveQuote(openConsole.id, q, n)}
-          onAddPurchase={(items, price, note) => addPurchase(openConsole.id, items, price, note)}
-          onDeletePurchase={deletePurchase}
-          onToggleAccessory={(x, owned) => toggleAccessory(openConsole.id, x, owned)}
+          ready={ready}
+          onClose={close}
+          onSaveQuote={(q, n) => col.saveQuote(openConsole.id, q, n)}
+          onAddPurchase={(items, price, note) =>
+            col.addPurchase(openConsole.id, items, price, note)
+          }
+          onDeletePurchase={col.deletePurchase}
+          onToggleAccessory={(x, owned) => col.toggleAccessory(openConsole.id, x, owned)}
         />
+      )}
+
+      {col.saveError && (
+        <div className="save-alert" role="alert">
+          <p>
+            <b>A alteração não foi salva.</b> {col.saveError}
+          </p>
+          <button className="btn ghost" onClick={col.clearSaveError}>
+            Fechar aviso
+          </button>
+        </div>
       )}
 
       <footer className="site">

@@ -1,6 +1,6 @@
 import { CollectionState, DB, totalAccessories } from "@/data/consoles";
 import { FRAMES, WALL } from "@/data/projects";
-import { lotsTotal, ownedSet, quoteOf } from "./collection";
+import { isOwned, lotsTotal, ownedSet, quoteOf } from "./collection";
 
 /** Quanto cada ação do colecionador vale em XP. */
 export const XP = {
@@ -59,57 +59,42 @@ export interface Progress {
   };
 }
 
-const frameKey = (id: string) => `cgc_frame_${id}`;
-
-function framesBought() {
-  if (typeof window === "undefined") return 0;
-  try {
-    return FRAMES.filter((f) => localStorage.getItem(frameKey(f.id)) === "true").length;
-  } catch {
-    return 0;
-  }
-}
-
 export function computeProgress(state: CollectionState): Progress {
-  const ownedConsoles = DB.filter((c) => lotsTotal(state, c.id) > 0);
+  const ownedConsoles = DB.filter((c) => isOwned(state, c.id));
   const accessories = DB.reduce((s, c) => s + ownedSet(state, c.id).size, 0);
   const quoted = DB.filter((c) => Number(quoteOf(state, c.id)?.quote) > 0).length;
   const invested = DB.reduce((s, c) => s + lotsTotal(state, c.id), 0);
   const quotes = DB.reduce((s, c) => s + (Number(quoteOf(state, c.id)?.quote) || 0), 0);
-  const panels = WALL.filter((w) => lotsTotal(state, w.consoleId) > 0).length;
-  const frames = framesBought();
+  const panels = WALL.filter((w) => isOwned(state, w.consoleId)).length;
+  const frames = FRAMES.filter((f) => state.frames.includes(f.id)).length;
 
   const families = new Map<string, { total: number; owned: number }>();
   DB.forEach((c) => {
     if (!c.family) return;
     const f = families.get(c.family) ?? { total: 0, owned: 0 };
     f.total += 1;
-    if (lotsTotal(state, c.id) > 0) f.owned += 1;
+    if (isOwned(state, c.id)) f.owned += 1;
     families.set(c.family, f);
   });
-  const familiesComplete = [...families.values()].filter((f) => f.owned === f.total).length;
+  // família de um só modelo não é linhagem: ter o console não a "completa"
+  const familiesComplete = [...families.values()].filter((f) => f.total > 1 && f.owned === f.total).length;
   const familiesStarted = [...families.values()].filter((f) => f.owned > 0).length;
 
   const decades = new Set(ownedConsoles.map((c) => Math.floor(c.year / 10) * 10)).size;
   const brands = new Set(ownedConsoles.map((c) => c.brand)).size;
 
-  const xp =
+  const baseXp =
     quoted * XP.quote +
     accessories * XP.accessory +
     ownedConsoles.length * XP.console +
     panels * XP.panel +
     frames * XP.frame;
 
-  let rank = RANKS[0];
-  for (const r of RANKS) if (xp >= r.xp) rank = r;
-  const next = RANKS.find((r) => r.xp > xp) ?? null;
-  const levelSpan = next ? next.xp - rank.xp : 1;
-
   const achievements: Achievement[] = [
-    { id: "first", title: "Primeira aquisição", goal: "Registrar a compra de um console", done: Math.min(ownedConsoles.length, 1), total: 1, xp: 50 },
+    { id: "first", title: "Primeira aquisição", goal: "Ter o primeiro console em casa", done: Math.min(ownedConsoles.length, 1), total: 1, xp: 50 },
     { id: "five", title: "Prateleira montada", goal: "Ter cinco consoles em casa", done: Math.min(ownedConsoles.length, 5), total: 5, xp: 150 },
     { id: "twenty", title: "Acervo respeitável", goal: "Chegar a vinte consoles adquiridos", done: Math.min(ownedConsoles.length, 20), total: 20, xp: 400 },
-    { id: "family", title: "Linhagem completa", goal: "Fechar todos os modelos de uma família", done: Math.min(familiesComplete, 1), total: 1, xp: 300 },
+    { id: "family", title: "Linhagem completa", goal: "Fechar uma família com dois ou mais modelos", done: Math.min(familiesComplete, 1), total: 1, xp: 300 },
     { id: "families3", title: "Colecionador de linhagens", goal: "Começar cinco famílias diferentes", done: Math.min(familiesStarted, 5), total: 5, xp: 250 },
     { id: "wall", title: "Parede PlayStation", goal: "Ter os cinco consoles dos painéis", done: panels, total: WALL.length, xp: 500 },
     { id: "frames", title: "Bancada de quadros", goal: "Comprar as peças dos quatro shadow box", done: frames, total: FRAMES.length, xp: 200 },
@@ -119,6 +104,13 @@ export function computeProgress(state: CollectionState): Progress {
     { id: "quoted", title: "Mercado mapeado", goal: "Cotar trinta consoles do catálogo", done: Math.min(quoted, 30), total: 30, xp: 200 },
     { id: "complete", title: "Acervo completo", goal: "Adquirir todos os consoles do catálogo", done: ownedConsoles.length, total: DB.length, xp: 2000 },
   ];
+
+  const xp = baseXp + achievements.filter((a) => a.done >= a.total).reduce((n, a) => n + a.xp, 0);
+
+  let rank = RANKS[0];
+  for (const r of RANKS) if (xp >= r.xp) rank = r;
+  const next = RANKS.find((r) => r.xp > xp) ?? null;
+  const levelSpan = next ? next.xp - rank.xp : 1;
 
   return {
     xp,

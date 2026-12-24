@@ -43,7 +43,15 @@ function Typewriter() {
   );
 }
 
-export default function Header() {
+export type SyncStatus = "loading" | "online" | "offline";
+
+const STATUS_TEXT: Record<SyncStatus, string> = {
+  loading: "Conectando…",
+  online: "System online · Arcadia_G_3.0",
+  offline: "Sem dados · banco indisponível",
+};
+
+export default function Header({ status }: { status: SyncStatus }) {
   const [light, setLight] = useState(false);
 
   useEffect(() => {
@@ -69,9 +77,9 @@ export default function Header() {
   return (
     <header className="site">
       <div className="topbar">
-        <span className="sys">
+        <span className={`sys ${status}`} role="status">
           <span className="dot" aria-hidden="true" />
-          SYSTEM ONLINE · ARCADIA_G_3.0
+          {STATUS_TEXT[status]}
         </span>
         <button className="theme-btn" onClick={toggle} aria-pressed={light}>
           {light ? "Modo escuro" : "Modo claro"}

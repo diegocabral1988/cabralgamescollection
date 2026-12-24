@@ -78,7 +78,7 @@ export default function Filters({
       </select>
       <select aria-label="Status" value={filters.status} onChange={set("status")}>
         <option value="all">Qualquer status</option>
-        <option value="owned">Com compras</option>
+        <option value="owned">Em casa</option>
         <option value="quoted">Cotados</option>
         <option value="none">Sem cotação</option>
         <option value="fav">Favoritos do Cabral</option>

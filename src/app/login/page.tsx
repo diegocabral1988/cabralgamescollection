@@ -12,10 +12,16 @@ export default async function LoginPage({
           CABRAL <b>GAMES</b>
         </h1>
         <span className="underbar" />
-        {erro && <p className="login-error">Senha incorreta. Tente novamente.</p>}
+        {erro && (
+          <p className="login-error" role="alert">
+            {erro === "limite"
+              ? "Muitas tentativas. Espere 15 minutos."
+              : "Senha incorreta. Tente novamente."}
+          </p>
+        )}
         <div className="inbox">
           <label htmlFor="password">Senha de acesso</label>
-          <input id="password" name="password" type="password" autoFocus required />
+          <input id="password" name="password" type="password" autoComplete="current-password" autoFocus required />
         </div>
         <button className="btn full" type="submit">
           Press Start
