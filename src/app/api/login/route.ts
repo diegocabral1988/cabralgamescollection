@@ -4,12 +4,13 @@ import { Db, ensureSchema, sql } from "@/lib/db";
 
 const MAX_FAILURES = 10;
 
-/** Banco para contar tentativas; sem ele o login continua, só que sem limite. */
-async function attemptsDb(): Promise<Db | null> {
+/** Conta as tentativas no banco. Sem ele o login continua, só que sem limite. */
+async function withAttempts<T>(run: (db: Db) => Promise<T>): Promise<T | null> {
   try {
     await ensureSchema();
-    return sql();
-  } catch {
+    return await run(sql());
+  } catch (e) {
+    console.error("Falha ao contar tentativas:", e instanceof Error ? e.message : e);
     return null;
   }
 }
@@ -30,21 +31,20 @@ export async function POST(req: Request) {
 
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "desconhecido";
   const client = await clientKey(ip, expected);
-  const db = await attemptsDb();
-  if (db) {
-    const [{ n }] = await db`
+  const failures = await withAttempts(
+    (db) => db`
       SELECT count(*)::int AS n FROM login_failures
-      WHERE client = ${client} AND failed_at > now() - interval '15 minutes'`;
-    if (n >= MAX_FAILURES) return back("limite");
-  }
+      WHERE client = ${client} AND failed_at > now() - interval '15 minutes'`
+  );
+  if (failures && failures[0].n >= MAX_FAILURES) return back("limite");
 
   if (!(await samePassword(given, expected))) {
-    if (db) {
-      await db.transaction([
+    await withAttempts((db) =>
+      db.transaction([
         db`DELETE FROM login_failures WHERE failed_at < now() - interval '1 day'`,
         db`INSERT INTO login_failures (client) VALUES (${client})`,
-      ]);
-    }
+      ])
+    );
     return back("1");
   }
 

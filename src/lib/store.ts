@@ -131,7 +131,8 @@ export async function importBackup(db: Db, b: BackupInput) {
 
 /**
  * Passa tudo de uma ficha antiga para o modelo escolhido. Itens que a ficha
- * nova não tem vão para a nota da compra, para nada se perder.
+ * nova não tem vão para a nota da compra; os marcados sem compra, para as notas
+ * do console.
  */
 export async function remapLegacy(
   db: Db,
@@ -142,7 +143,20 @@ export async function remapLegacy(
   const lost = map.filter((m) => m.to === null);
   const from = kept.map((m) => m.i);
   const dest = kept.map((m) => m.to as number);
+  const lostItems = lost.map((m) => m.i);
+  const lostNames = lost.map((m) => m.name);
   await db.transaction([
+    db`
+      INSERT INTO quotes (console_id, notes)
+      SELECT ${legacy.id}, 'Também tem: ' || string_agg(l.name, ', ' ORDER BY l.src)
+      FROM accessory_status a
+      JOIN unnest(${lostItems}::int[], ${lostNames}::text[]) AS l(src, name) ON l.src = a.accessory_index
+      WHERE a.console_id = ${legacy.id} AND a.owned AND NOT EXISTS (
+        SELECT 1 FROM purchases p WHERE p.console_id = ${legacy.id} AND l.src = ANY(p.items)
+      )
+      HAVING count(*) > 0
+      ON CONFLICT (console_id) DO UPDATE SET
+        notes = concat_ws(E'\n', NULLIF(quotes.notes, ''), EXCLUDED.notes)`,
     db`
       UPDATE purchases p SET
         console_id = ${to.id},
@@ -152,7 +166,7 @@ export async function remapLegacy(
         ),
         note = concat_ws(' · ', NULLIF(p.note, ''), (
           SELECT 'Também veio: ' || string_agg(l.name, ', ' ORDER BY l.src)
-          FROM unnest(${lost.map((m) => m.i)}::int[], ${lost.map((m) => m.name)}::text[]) AS l(src, name)
+          FROM unnest(${lostItems}::int[], ${lostNames}::text[]) AS l(src, name)
           WHERE l.src = ANY(p.items)
         ))
       WHERE p.console_id = ${legacy.id}`,

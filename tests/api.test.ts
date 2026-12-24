@@ -149,6 +149,18 @@ describe("ficha antiga", () => {
     expect(s.quotes).toEqual([{ console_id: "md1", quote: 200, notes: "já tinha\nantiga" }]);
   });
 
+  it("guarda nas notas o item marcado sem compra que o modelo novo não tem", async () => {
+    await postImport(
+      req({ accessories: [0, 6, 7].map((i) => ({ console_id: "megadrive", accessory_index: i, owned: true })) })
+    );
+    await postRemap(req({ from: "megadrive", to: "md1" }));
+    const s = await state();
+    expect(owned(s, "md1")).toEqual([0]);
+    expect(s.quotes).toEqual([
+      { console_id: "md1", quote: 0, notes: "Também tem: Sega Mouse, Menacer (bazuca light gun)" },
+    ]);
+  });
+
   it("só aceita modelos da mesma família", async () => {
     expect((await postRemap(req({ from: "megadrive", to: "nes" }))).status).toBe(400);
     expect((await postRemap(req({ from: "nes", to: "md1" }))).status).toBe(400);
@@ -174,6 +186,19 @@ describe("login", () => {
     expect(ok.headers.get("location")).toBe("http://localhost/");
     expect(ok.headers.get("set-cookie")).toMatch(/cgc_auth=\d+\.[0-9a-f]{64}.*HttpOnly/i);
   });
+});
+
+it("login continua funcionando com o banco fora do ar", async () => {
+  vi.stubEnv("SITE_PASSWORD", "senha-de-teste");
+  await pg.exec("ALTER TABLE login_failures RENAME TO fora");
+  try {
+    const body = new FormData();
+    body.set("password", "senha-de-teste");
+    const res = await postLogin(new Request("http://localhost/api/login", { method: "POST", body }));
+    expect(res.headers.get("location")).toBe("http://localhost/");
+  } finally {
+    await pg.exec("ALTER TABLE fora RENAME TO login_failures");
+  }
 });
 
 it("diagnóstico público não mostra dados da coleção", async () => {

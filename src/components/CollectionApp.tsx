@@ -163,7 +163,9 @@ export default function CollectionApp() {
 
       {openConsole && (
         <ConsoleModal
-          key={openConsole.id}
+          // aberta antes de os dados chegarem, a ficha recomeça com a cotação e as
+          // notas gravadas: salvar os campos vazios apagaria as duas
+          key={`${openConsole.id}-${ready}`}
           c={openConsole}
           state={state}
           ready={ready}
